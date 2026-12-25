@@ -11,6 +11,9 @@
   figure { margin:0; display:flex; flex-direction:column; }
   figcaption { color:var(--secondary-text-color); font-size:12px; margin-bottom:6px; }
   sonnenbatterie-eclipse-card { flex:1; }
+  form { display:flex; flex-direction:column; gap:14px; color:var(--primary-text-color); font-size:14px; }
+  form label { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  form label[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -18,7 +21,7 @@
 <script type="module">
 // loaded as a module, the same way Home Assistant loads dashboard resources
 import "../sonnenbatterie-eclipse-card.js";
-// ?lang=de|en  &theme=light  &set=readme|all
+// ?lang=de|en  &theme=light  &set=readme|all|effects|editor
 const params = new URLSearchParams(location.search);
 const language = params.get("lang") || "en";
 if (params.get("theme") === "light") document.body.classList.add("light");
@@ -58,12 +61,28 @@ const CASES = {
     status: "sensor.a_state_system_status", care: "sensor.a_battery_care", flow: "sensor.a_state_sonnenbatterie",
     soc: "sensor.a_state_battery_percentage_user", power: "sensor.a_state_battery_inout" } }],
 };
-const shown = params.get("set") === "readme"
-  ? ["normal", "care", "outage"]
-  : Object.keys(CASES);
+const EFFECTS = {
+  swell: ["Breathing orbit (default)", {}],
+  swellReverse: ["Breathing orbit, counterclockwise", {}, { reverse: true }],
+  orbit: ["Orbit", {}, { pulse: "orbit" }],
+  breathe: ["Breathing", {}, { pulse: "breathe" }],
+  none: ["Pulse off", {}, { pulse: "none" }],
+  white: ["No blue", {}, { blue: 0 }],
+  blue: ["Full blue", {}, { blue: 100 }],
+  bigCorona: ["Large corona, title", {}, { corona: 150, title: "Basement", pulse: "none" }],
+  noCorona: ["No corona", {}, { corona: 0 }],
+  dim: ["Low brightness", {}, { brightness: 20, pulse: "none" }],
+  ringOnly: ["Ring only", {}, { title: "Hidden", show_title: false, show_soc: false, show_state: false }],
+  ringOnlyMissing: ["Ring only, sensor missing", { drop: ["state_battery_inout"] }, { show_soc: false, show_state: false }],
+  invalid: ["Invalid values fall back", {}, { blue: "x", corona: 999, pulse: false }],
+};
+const effects = params.get("set") === "effects";
+const cases = effects ? EFFECTS : CASES;
+const editor = params.get("set") === "editor";
+const shown = editor ? ["normal"] : params.get("set") === "readme" ? ["normal", "care", "outage"] : Object.keys(cases);
 
 for (const name of shown) {
-  const [caption, state, config] = CASES[name];
+  const [caption, state, config] = cases[name];
   const figure = document.createElement("figure");
   figure.id = name;
   if (params.get("set") !== "readme") {
@@ -80,6 +99,43 @@ for (const name of shown) {
   card.shadowRoot.append(frame);
   figure.append(card);
   document.getElementById("grid").append(figure);
+  if (editor) addEditor(card);
+  // screenshot: hold the pulse at its brightest moment
+  if (params.get("set") === "readme")
+    for (const el of card.shadowRoot.querySelectorAll(".orbit, .halo"))
+      for (const animation of el.getAnimations()) { animation.pause(); animation.currentTime = 1600; }
+}
+
+// simple stand-in for Home Assistant's card editor, built from the card's own form definition
+function addEditor(card) {
+  const { schema, computeLabel } = customElements.get("sonnenbatterie-eclipse-card").getConfigForm();
+  const fields = schema.flatMap((s) => (s.flatten ? s.schema : s.name === "title" ? [s] : []));
+  const config = { title: "Basement" };
+  for (const f of fields) if (f.default !== undefined) config[f.name] = f.default;
+  const form = document.createElement("form");
+  const rows = fields.map((f) => {
+    const { boolean, number, select } = f.selector;
+    const input = document.createElement(select ? "select" : "input");
+    if (select) for (const o of select.options) input.add(new Option(o.label, o.value));
+    else input.type = boolean ? "checkbox" : number ? "range" : "text";
+    if (number) Object.assign(input, { min: number.min, max: number.max, step: number.step });
+    if (boolean) input.checked = config[f.name];
+    else input.value = config[f.name];
+    input.addEventListener("input", () => {
+      config[f.name] = boolean ? input.checked : number ? +input.value : input.value;
+      update();
+    });
+    const row = document.createElement("label");
+    row.append(computeLabel(f), input);
+    form.append(row);
+    return [f, row];
+  });
+  const update = () => {
+    for (const [f, row] of rows) row.hidden = !!f.visible && f.visible.value.includes(config[f.visible.field]);
+    card.setConfig({ ...config });
+  };
+  update();
+  document.getElementById("grid").append(form);
 }
 </script>
 </body>

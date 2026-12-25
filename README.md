@@ -31,6 +31,14 @@ type: custom:sonnenbatterie-eclipse-card
 # all optional:
 device_id: 0123456789abcdef   # the battery, chosen in the editor
 title: Basement
+show_title: true
+show_soc: true                # charge level and charge/discharge power
+show_state: true              # operating state below the ring
+blue: 35                      # light blue in the white ring, 0-100 %
+corona: 100                   # size of the glow, 0-150 %
+brightness: 100               # 20-100 %
+pulse: swell                  # swell (breathing orbit), orbit, breathe or none
+reverse: false                # true: orbit runs counterclockwise
 entities:                     # only to override the automatic mapping
   status: sensor.my_system_status
   care: sensor.my_battery_care
@@ -40,6 +48,8 @@ entities:                     # only to override the automatic mapping
 ```
 
 The sensors are found through the selected device and the integration's internal keys, so renamed entities keep working. The card speaks German and English, following your Home Assistant language.
+
+The values shown above are the defaults (except `device_id`, `title` and `entities`). `blue` only affects the white ring. The pulse is switched off if your system asks for reduced motion. If you hide the operating state, only the ring color indicates a fault.
 
 ## Ring colors
 
@@ -66,7 +76,7 @@ The sensors are found through the selected device and the integration's internal
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`).
+Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`). `?set=effects` shows the ring settings, `?set=editor` lets you try them out.
 
 ## License
 

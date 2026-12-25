@@ -3,7 +3,7 @@
  * Unofficial Home Assistant card that mimics the Eclipse LED ring of a sonnenBatterie.
  * MIT License
  */
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const TYPE = "sonnenbatterie-eclipse-card";
 const PLATFORM = "sonnenbatterie";
 
@@ -17,12 +17,57 @@ const KEYS = {
 };
 
 const RING = {
-  white: { ring: "#d6e9fb", glow: "130,195,255", pulse: true },
+  white: { pulse: true }, // colors depend on the "blue" setting, see whiteRing
   green: { ring: "#3fae55", glow: "63,174,85", pulse: true },
   orange: { ring: "#ef8a1d", glow: "239,138,29", pulse: true },
   red: { ring: "#d93a3a", glow: "217,58,58", pulse: false },
   purple: { ring: "#8e5bd0", glow: "150,90,230", pulse: true },
   off: { ring: "var(--disabled-color, #9e9e9e)", glow: "0,0,0", pulse: false },
+};
+
+const DEFAULTS = {
+  show_title: true,
+  show_soc: true,
+  show_state: true,
+  blue: 35, // share of light blue in the white ring, %
+  corona: 100, // size of the glow, %
+  brightness: 100, // %
+  pulse: "swell",
+  reverse: false,
+};
+const LIMITS = { blue: [0, 100], corona: [0, 150], brightness: [20, 100] };
+// "none" instead of "off", because YAML may read a bare off as false
+const PULSES = ["swell", "orbit", "breathe", "none"];
+
+const settings = (config) => {
+  const s = {};
+  for (const [key, fallback] of Object.entries(DEFAULTS)) {
+    const value = config[key];
+    if (LIMITS[key]) {
+      const [min, max] = LIMITS[key];
+      const n = parseFloat(value);
+      s[key] = isNaN(n) ? fallback : Math.min(max, Math.max(min, n));
+    } else if (key === "pulse") s[key] = PULSES.includes(value) ? value : fallback;
+    else s[key] = typeof value === "boolean" ? value : fallback;
+  }
+  return s;
+};
+
+const mix = (a, b, share) => a.map((v, i) => Math.round(v + (b[i] - v) * share)).join(",");
+const whiteRing = (blue, light) => {
+  const glow = Math.min(1, (blue / 100) * 1.7);
+  return {
+    ring: `rgb(${mix([255, 255, 255], [140, 196, 255], blue / 100)})`,
+    // white light is invisible on a white card, so the light theme needs a darker glow
+    glow: light ? mix([110, 150, 190], [40, 150, 255], glow) : mix([225, 235, 245], [60, 150, 255], glow),
+  };
+};
+
+// the text color tells light and dark themes apart, also for themes set per view or card
+const isLight = (el, hass) => {
+  const rgb = getComputedStyle(el).color.match(/^rgba?\((\d+), (\d+), (\d+)/);
+  if (!rgb) return hass.themes?.darkMode === false;
+  return 0.299 * rgb[1] + 0.587 * rgb[2] + 0.114 * rgb[3] < 128;
 };
 
 const I18N = {
@@ -51,6 +96,21 @@ const I18N = {
     title: "Titel (optional)",
     entities: "Sensoren überschreiben (optional)",
     device_help: "Bei nur einer Batterie darf das Feld leer bleiben.",
+    display: "Anzeige",
+    show_title: "Titel anzeigen",
+    show_soc: "Ladezustand anzeigen",
+    show_state: "Betriebszustand anzeigen",
+    ring: "Ring",
+    blue: "Hellblau-Anteil im weißen Ring",
+    corona: "Größe der Corona",
+    brightness: "Helligkeit",
+    pulse: "Pulseffekt",
+    pulse_help: "Ohne Auswahl: atmender Umlauf.",
+    pulse_swell: "Atmender Umlauf",
+    pulse_orbit: "Umlauf",
+    pulse_breathe: "Atmen",
+    pulse_none: "Aus",
+    reverse: "Gegen den Uhrzeigersinn",
   },
   en: {
     white: "Normal operation",
@@ -77,6 +137,21 @@ const I18N = {
     title: "Title (optional)",
     entities: "Override sensors (optional)",
     device_help: "Can stay empty if you have only one battery.",
+    display: "Display",
+    show_title: "Show title",
+    show_soc: "Show charge level",
+    show_state: "Show operating state",
+    ring: "Ring",
+    blue: "Light blue in the white ring",
+    corona: "Corona size",
+    brightness: "Brightness",
+    pulse: "Pulse effect",
+    pulse_help: "If nothing is selected: breathing orbit.",
+    pulse_swell: "Breathing orbit",
+    pulse_orbit: "Orbit",
+    pulse_breathe: "Breathing",
+    pulse_none: "Off",
+    reverse: "Counterclockwise",
   },
 };
 
@@ -135,10 +210,42 @@ const ringState = (states, ids) => {
 class SonnenbatterieEclipseCard extends HTMLElement {
   static getConfigForm() {
     const t = dict(lang(document.querySelector("home-assistant")?.hass));
+    const toggle = (name) => ({ name, default: DEFAULTS[name], selector: { boolean: {} } });
+    const slider = (name) => ({
+      name,
+      default: DEFAULTS[name],
+      selector: {
+        number: { min: LIMITS[name][0], max: LIMITS[name][1], step: 5, mode: "slider", unit_of_measurement: "%" },
+      },
+    });
     return {
       schema: [
         { name: "device_id", selector: { device: { integration: PLATFORM } } },
         { name: "title", selector: { text: {} } },
+        {
+          type: "expandable",
+          name: "display",
+          title: t.display,
+          flatten: true,
+          schema: ["show_title", "show_soc", "show_state"].map(toggle),
+        },
+        {
+          type: "expandable",
+          name: "ring",
+          title: t.ring,
+          flatten: true,
+          schema: [
+            ...["blue", "corona", "brightness"].map(slider),
+            {
+              name: "pulse",
+              default: DEFAULTS.pulse,
+              selector: {
+                select: { mode: "dropdown", options: PULSES.map((value) => ({ value, label: t["pulse_" + value] })) },
+              },
+            },
+            { ...toggle("reverse"), visible: { field: "pulse", operator: "not_in", value: ["breathe", "none"] } },
+          ],
+        },
         {
           type: "expandable",
           name: "entities",
@@ -147,7 +254,7 @@ class SonnenbatterieEclipseCard extends HTMLElement {
         },
       ],
       computeLabel: (s) => t["name_" + s.name] || t[s.name] || s.name,
-      computeHelper: (s) => (s.name === "device_id" ? t.device_help : undefined),
+      computeHelper: (s) => ({ device_id: t.device_help, pulse: t.pulse_help })[s.name],
     };
   }
 
@@ -158,8 +265,14 @@ class SonnenbatterieEclipseCard extends HTMLElement {
 
   setConfig(config) {
     this._config = config || {};
+    this._settings = settings(this._config);
     this._registry = undefined;
     if (this._hass) this._render();
+  }
+
+  connectedCallback() {
+    // the theme is only known once the card is on the page
+    if (this._hass && this._config) this._render();
   }
 
   getCardSize() { return 4; }
@@ -184,7 +297,12 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     const t = dict(l);
 
     const r = ringState(states, ids);
-    const color = RING[r.key];
+    const s = this._settings;
+    const card = this.shadowRoot.querySelector("ha-card");
+    const light = isLight(card, hass);
+    const color = r.key === "white" ? { ...RING.white, ...whiteRing(s.blue, light) } : RING[r.key];
+    const pulse = color.pulse ? s.pulse : "none";
+    const off = r.key === "off";
     const soc = num(states[ids.soc]);
     const power = num(states[ids.power]);
     const flow = valid(states[ids.flow]) ? states[ids.flow].state : "";
@@ -210,14 +328,20 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     const ring = this.shadowRoot.querySelector(".ring");
     ring.style.setProperty("--k", color.ring);
     ring.style.setProperty("--g", color.glow);
-    ring.classList.toggle("pulse", color.pulse);
-    ring.classList.toggle("off", r.key === "off");
+    ring.style.setProperty("--b", off ? 1 : s.brightness / 100);
+    card.style.setProperty("--c", s.corona / 100);
+    ring.classList.toggle("swell", pulse === "swell");
+    ring.classList.toggle("orbiting", pulse === "orbit");
+    ring.classList.toggle("breathe", pulse === "breathe");
+    ring.classList.toggle("reverse", s.reverse);
+    ring.classList.toggle("edge", light && r.key === "white");
+    ring.classList.toggle("off", off);
 
-    const socText = r.key === "off" || soc === null ? "–" : Math.round(soc) + " %";
-    this._set(".title", this._config.title || "");
-    this._set(".soc", socText);
-    this._set(".sub", sub);
-    this._set(".state", text);
+    const socText = off || soc === null ? "–" : Math.round(soc) + " %";
+    this._set(".title", (s.show_title && this._config.title) || "");
+    this._set(".soc", s.show_soc ? socText : "");
+    this._set(".sub", s.show_soc ? sub : "");
+    this._set(".state", s.show_state ? text : "");
     this._set(".hint", hint);
     ring.setAttribute(
       "aria-label",
@@ -233,23 +357,43 @@ class SonnenbatterieEclipseCard extends HTMLElement {
   _build() {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
-      ha-card { display:flex; flex-direction:column; align-items:center; padding:40px 16px 18px; cursor:pointer; height:100%; box-sizing:border-box; }
-      .title { align-self:flex-start; margin:-24px 0 32px; font-size:16px; font-weight:500; color:var(--primary-text-color); }
-      .ring { position:relative; flex:none; width:150px; height:150px; border-radius:50%; border:10px solid var(--k); box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-      .halo { position:absolute; inset:-10px; border-radius:50%; pointer-events:none; box-shadow:0 0 34px 8px rgba(var(--g),.85), 0 0 10px 2px rgba(var(--g),.7), inset 0 0 20px 2px rgba(var(--g),.65); }
-      .off .halo { display:none; }
-      .pulse .halo { animation:p 3.2s ease-in-out infinite; }
-      @keyframes p { 0%,100% { opacity:.25; } 50% { opacity:1; } }
-      @media (prefers-reduced-motion: reduce) { .pulse .halo { animation:none; } }
-      .soc { font-size:28px; font-weight:500; color:var(--primary-text-color); line-height:1.2; }
-      .sub { font-size:13px; color:var(--secondary-text-color); }
-      .state { margin-top:32px; font-size:14px; color:var(--primary-text-color); text-align:center; }
+      ha-card { display:flex; flex-direction:column; align-items:center; padding:40px 16px 18px; cursor:pointer; height:100%; box-sizing:border-box; color:var(--primary-text-color); overflow:clip; --room:max(0px, (var(--c, 1) - 1) * 44px); }
+      .title { align-self:flex-start; margin:-24px 0 32px; font-size:16px; font-weight:500; }
+      .ring { position:relative; flex:none; width:150px; height:150px; margin:var(--room) 0 calc(32px + var(--room)); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+      .band, .orbit, .halo { position:absolute; border-radius:50%; box-sizing:border-box; pointer-events:none; }
+      .band { inset:0; border:10px solid var(--k); opacity:calc(var(--dim, 1) * (.3 + .7 * var(--b))); }
+      .edge::before, .edge::after { content:""; position:absolute; inset:-1px; border:1px solid rgba(50,115,180,.5); border-radius:50%; pointer-events:none; }
+      .edge::after { inset:9px; }
+      .orbit { inset:-80px; opacity:var(--b); }
+      .halo { inset:80px; border:10px solid var(--k); box-shadow:0 0 calc(34px * var(--c)) calc(8px * var(--c)) rgba(var(--g),.85), 0 0 calc(10px * var(--c)) calc(2px * var(--c)) rgba(var(--g),.7), inset 0 0 calc(20px * var(--c)) calc(2px * var(--c)) rgba(var(--g),.65); }
+      .off .orbit { display:none; }
+      @media (prefers-reduced-motion: no-preference) {
+        .breathe .halo { animation:breathe 3.2s ease-in-out infinite; }
+        .orbiting .orbit { animation:turn 4s linear infinite; }
+        .orbiting { --dim:.65; }
+        .swell { --dim:.7; }
+        .orbiting .orbit { --m0:.08; --m1:.25; }
+        .swell .orbit { --m0:.1; --m1:.4; animation:turn 8s linear infinite; }
+        /* 2.5 breaths per turn, so the brightest point does not stay in one place */
+        .swell .halo { animation:swell 3.2s ease-in-out infinite; }
+        .swell .orbit, .orbiting .orbit {
+          --mask:conic-gradient(rgba(0,0,0,var(--m0)), rgba(0,0,0,var(--m1)) 25%, #000 50%, rgba(0,0,0,var(--m1)) 75%, rgba(0,0,0,var(--m0)));
+          -webkit-mask:var(--mask); mask:var(--mask);
+        }
+        .reverse .orbit { animation-direction:reverse !important; }
+      }
+      @keyframes breathe { 0%,100% { opacity:.25; } 50% { opacity:1; } }
+      @keyframes swell { 0%,100% { opacity:.6; } 50% { opacity:1; } }
+      @keyframes turn { to { transform:rotate(360deg); } }
+      .soc { position:relative; font-size:28px; font-weight:500; line-height:1.2; }
+      .sub { position:relative; font-size:13px; color:var(--secondary-text-color); }
+      .state { font-size:14px; text-align:center; }
       .hint { margin-top:8px; font-size:13px; color:var(--warning-color, #c77700); text-align:center; }
-      .title:empty, .hint:empty { display:none; }
+      .title:empty, .state:empty, .hint:empty { display:none; }
     </style>
     <ha-card tabindex="0" role="button">
       <div class="title"></div>
-      <div class="ring" role="img"><div class="halo"></div><div class="soc"></div><div class="sub"></div></div>
+      <div class="ring" role="img"><div class="band"></div><div class="orbit"><div class="halo"></div></div><div class="soc"></div><div class="sub"></div></div>
       <div class="state"></div>
       <div class="hint"></div>
     </ha-card>`;
