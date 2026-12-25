@@ -1,5 +1,7 @@
 # sonnenBatterie Eclipse Card
 
+**English** | [Deutsch](https://github.com/TableByteStudio/sonnenbatterie-eclipse-card/blob/main/README.de.md)
+
 A Home Assistant dashboard card that mimics the Eclipse LED ring of a sonnenBatterie, with charge level and charge/discharge power.
 
 **Unofficial community project.** Not affiliated with, endorsed or supported by sonnen. "sonnen" and "sonnenBatterie" are trademarks of their owner.
@@ -13,6 +15,12 @@ A Home Assistant dashboard card that mimics the Eclipse LED ring of a sonnenBatt
 The [`sonnenbatterie` integration](https://github.com/weltmeyer/ha_sonnenbatterie).
 
 ## Installation
+
+[![Open this repository in your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=TableByteStudio&repository=sonnenbatterie-eclipse-card&category=plugin)
+
+The button opens this repository in the Marketplace (HACS on versions before 2026.11) of your own Home Assistant. Download it there, reload the browser and continue with step 4.
+
+Or add it by hand:
 
 1. In Home Assistant open **Settings → Marketplace** (HACS on versions before 2026.11).
 2. Add this repository from its link, type **Dashboard**:
