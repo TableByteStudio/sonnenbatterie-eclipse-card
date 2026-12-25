@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>sonnenbatterie-eclipse-card demo (invented values)</title>
+<style>
+  body { --demo-card-bg:#1c1c1c; --demo-card-border:#1c1c1c; margin:0; padding:24px; background:#111; font-family:system-ui,sans-serif;
+         --primary-text-color:#e1e1e1; --secondary-text-color:#9b9b9b; --disabled-color:#6f6f6f; }
+  body.light { --demo-card-bg:#fff; --demo-card-border:#e0e0e0; background:#fafafa; --primary-text-color:#212121; --secondary-text-color:#727272; --disabled-color:#bdbdbd; }
+  #grid { display:grid; grid-template-columns:repeat(3, 280px); gap:24px; }
+  figure { margin:0; display:flex; flex-direction:column; }
+  figcaption { color:var(--secondary-text-color); font-size:12px; margin-bottom:6px; }
+  sonnenbatterie-eclipse-card { flex:1; }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<script type="module">
+// loaded as a module, the same way Home Assistant loads dashboard resources
+import "../sonnenbatterie-eclipse-card.js";
+// ?lang=de|en  &theme=light  &set=readme|all
+const params = new URLSearchParams(location.search);
+const language = params.get("lang") || "en";
+if (params.get("theme") === "light") document.body.classList.add("light");
+
+const KEYS = ["state_system_status", "battery_care", "state_sonnenbatterie",
+              "state_battery_percentage_user", "state_battery_inout"];
+
+function makeHass({ status = "OnGrid", care = "False", led = "0x01 - ONGRID_READY", flow = "charging",
+                    soc = "64", power = "-1850", devices = ["demo"], drop = [], platform = "sonnenbatterie" } = {}) {
+  const values = { state_system_status: status, battery_care: care, state_sonnenbatterie: flow,
+                   state_battery_percentage_user: soc, state_battery_inout: power };
+  const entities = {}, states = {};
+  for (const device of devices) for (const key of KEYS) {
+    if (drop.includes(key)) continue;
+    const id = `sensor.${device}_${key}`;
+    entities[id] = { entity_id: id, device_id: device, platform, translation_key: key };
+    states[id] = { state: values[key], attributes: key === "battery_care" ? { led_status: led } : {} };
+  }
+  return { language, locale: { language }, entities, states };
+}
+
+const CASES = {
+  normal: ["Normal operation", {}],
+  discharge: ["Discharging", { flow: "discharging", power: "420", soc: "81" }],
+  care: ["Battery care", { care: "True", led: "BATTERY_CARE", flow: "standby", soc: "100" }],
+  outage: ["Grid outage", { status: "OffGrid", led: "OFFGRID", flow: "discharging", power: "900", soc: "55" }],
+  internet: ["No internet (assumed code)", { led: "NO_INTERNET", soc: "37" }],
+  error: ["Error (assumed code)", { led: "SYSTEM_ERROR", flow: "standby", soc: "12" }],
+  unavailable: ["Status unavailable", { status: "unavailable" }],
+  unknownCode: ["Unknown LED code", { led: "0x99 - SOMETHING_NEW" }],
+  missing: ["Sensor missing", { drop: ["state_battery_inout"] }],
+  noIntegration: ["Integration missing", { platform: "other" }],
+  twoNoChoice: ["Two batteries, none selected", { devices: ["a", "b"] }],
+  twoChosen: ["Two batteries, one selected", { devices: ["a", "b"] }, { device_id: "b", title: "Basement" }],
+  badDevice: ["Wrong device selected", {}, { device_id: "nope" }],
+  override: ["Entity override", { devices: ["a", "b"] }, { entities: {
+    status: "sensor.a_state_system_status", care: "sensor.a_battery_care", flow: "sensor.a_state_sonnenbatterie",
+    soc: "sensor.a_state_battery_percentage_user", power: "sensor.a_state_battery_inout" } }],
+};
+const shown = params.get("set") === "readme"
+  ? ["normal", "care", "outage"]
+  : Object.keys(CASES);
+
+for (const name of shown) {
+  const [caption, state, config] = CASES[name];
+  const figure = document.createElement("figure");
+  figure.id = name;
+  if (params.get("set") !== "readme") {
+    const label = document.createElement("figcaption");
+    label.textContent = caption;
+    figure.append(label);
+  }
+  const card = document.createElement("sonnenbatterie-eclipse-card");
+  card.setConfig(config || {});
+  card.hass = makeHass(state);
+  // stand-in for Home Assistant's ha-card
+  const frame = document.createElement("style");
+  frame.textContent = "ha-card { border-radius:12px; background:var(--demo-card-bg); border:1px solid var(--demo-card-border); min-height:320px; }";
+  card.shadowRoot.append(frame);
+  figure.append(card);
+  document.getElementById("grid").append(figure);
+}
+</script>
+</body>
+</html>
