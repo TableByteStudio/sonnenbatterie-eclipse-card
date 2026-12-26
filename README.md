@@ -42,11 +42,12 @@ title: Basement
 show_title: true
 show_soc: true                # charge level and charge/discharge power
 show_state: true              # operating state below the ring
-blue: 35                      # light blue in the white ring, 0-100 %
+style: classic                # realistic or classic; new cards from the editor start with realistic
+blue: 35                      # classic only: light blue in the white ring, 0-100 %
 corona: 100                   # size of the glow, 0-150 %
 brightness: 100               # 20-100 %
-pulse: swell                  # swell (breathing orbit), orbit, breathe or none
-reverse: false                # true: orbit runs counterclockwise
+pulse: swell                  # classic only: swell (breathing orbit), orbit, breathe or none
+reverse: false                # classic only, true: orbit runs counterclockwise
 entities:                     # only to override the automatic mapping
   status: sensor.my_system_status
   care: sensor.my_battery_care
@@ -57,13 +58,13 @@ entities:                     # only to override the automatic mapping
 
 The sensors are found through the selected device and the integration's internal keys, so renamed entities keep working. The card speaks German and English, following your Home Assistant language.
 
-The values shown above are the defaults (except `device_id`, `title` and `entities`). `blue` only affects the white ring. The pulse is switched off if your system asks for reduced motion. If you hide the operating state, only the ring color indicates a fault.
+The values shown above are the defaults (except `device_id`, `title` and `entities`). `style: realistic` imitates the real device: an off-center crescent between two white edges, with the whole ring pulsing slowly. Its blue and its pulse were matched to a video of a real Eclipse, the other colors are derived from it. In normal operation it is blue instead of white. Cards without `style` keep the classic ring, so an update does not change them. The pulse is switched off if your system asks for reduced motion. If you hide the operating state, only the ring color indicates a fault.
 
 ## Ring colors
 
 | Ring | Meaning | Derived from |
 | --- | --- | --- |
-| white, pulsing | normal operation | system status "on grid" |
+| white (realistic: blue), pulsing | normal operation | system status "on grid" |
 | purple, pulsing | battery care | battery care sensor |
 | green, pulsing | grid outage, backup power | system status / LED status code |
 | orange, pulsing | no internet connection | LED status code |
@@ -84,7 +85,7 @@ The values shown above are the defaults (except `device_id`, `title` and `entiti
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`). `?set=effects` shows the ring settings, `?set=editor` lets you try them out.
+Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`, `?style=classic`). `?set=effects` shows the ring settings, `?set=editor` lets you try them out.
 
 ## License
 

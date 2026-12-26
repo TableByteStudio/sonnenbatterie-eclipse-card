@@ -42,11 +42,12 @@ title: Keller
 show_title: true
 show_soc: true                # Ladestand und Lade-/Entladeleistung
 show_state: true              # Betriebszustand unter dem Ring
-blue: 35                      # Hellblau-Anteil im weißen Ring, 0-100 %
+style: classic                # realistic (realistisch) oder classic (klassisch); neue Karten aus dem Editor starten mit realistic
+blue: 35                      # nur classic: Hellblau-Anteil im weißen Ring, 0-100 %
 corona: 100                   # Größe des Leuchtens, 0-150 %
 brightness: 100               # 20-100 %
-pulse: swell                  # swell (atmender Umlauf), orbit (Umlauf), breathe (Atmen) oder none (aus)
-reverse: false                # true: Umlauf gegen den Uhrzeigersinn
+pulse: swell                  # nur classic: swell (atmender Umlauf), orbit (Umlauf), breathe (Atmen) oder none (aus)
+reverse: false                # nur classic, true: Umlauf gegen den Uhrzeigersinn
 entities:                     # nur, um die automatische Zuordnung zu überschreiben
   status: sensor.my_system_status
   care: sensor.my_battery_care
@@ -57,13 +58,13 @@ entities:                     # nur, um die automatische Zuordnung zu überschre
 
 Die Sensoren werden über das ausgewählte Gerät und die internen Schlüssel der Integration gefunden, umbenannte Entitäten funktionieren also weiterhin. Die Karte spricht Deutsch und Englisch und richtet sich nach der Sprache deines Home Assistant.
 
-Die gezeigten Werte sind die Voreinstellungen (außer `device_id`, `title` und `entities`). `blue` wirkt nur auf den weißen Ring. Der Pulseffekt ist abgeschaltet, wenn dein System reduzierte Bewegung verlangt. Blendest du den Betriebszustand aus, zeigt nur noch die Ringfarbe eine Störung an.
+Die gezeigten Werte sind die Voreinstellungen (außer `device_id`, `title` und `entities`). `style: realistic` bildet das echte Gerät nach: eine versetzte Sichel zwischen zwei weißen Kanten, der ganze Ring pulsiert langsam. Blau und Puls sind an ein Video einer echten Eclipse angepasst, die anderen Farben davon abgeleitet. Im Normalbetrieb ist der Ring blau statt weiß. Karten ohne `style` behalten den klassischen Ring, ein Update ändert sie also nicht. Der Pulseffekt ist abgeschaltet, wenn dein System reduzierte Bewegung verlangt. Blendest du den Betriebszustand aus, zeigt nur noch die Ringfarbe eine Störung an.
 
 ## Ringfarben
 
 | Ring | Bedeutung | Abgeleitet aus |
 | --- | --- | --- |
-| weiß, pulsierend | Normalbetrieb | Systemstatus „on grid“ |
+| weiß (realistisch: blau), pulsierend | Normalbetrieb | Systemstatus „on grid“ |
 | lila, pulsierend | Batteriepflege | Sensor für die Batteriepflege |
 | grün, pulsierend | Netzausfall, Notstrom | Systemstatus / LED-Statuscode |
 | orange, pulsierend | keine Internetverbindung | LED-Statuscode |
@@ -84,7 +85,7 @@ Die gezeigten Werte sind die Voreinstellungen (außer `device_id`, `title` und `
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Öffne dann `http://127.0.0.1:8765/demo/index.html?lang=de` (auch `?theme=light`). `?set=effects` zeigt die Ringeinstellungen, mit `?set=editor` kannst du sie ausprobieren.
+Öffne dann `http://127.0.0.1:8765/demo/index.html?lang=de` (auch `?theme=light`, `?style=classic`). `?set=effects` zeigt die Ringeinstellungen, mit `?set=editor` kannst du sie ausprobieren.
 
 ## Lizenz
 

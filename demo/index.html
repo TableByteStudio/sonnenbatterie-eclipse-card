@@ -21,7 +21,7 @@
 <script type="module">
 // loaded as a module, the same way Home Assistant loads dashboard resources
 import "../sonnenbatterie-eclipse-card.js";
-// ?lang=de|en  &theme=light  &set=readme|all|effects|editor
+// ?lang=de|en  &theme=light  &style=classic  &set=readme|all|effects|editor
 const params = new URLSearchParams(location.search);
 const language = params.get("lang") || "en";
 if (params.get("theme") === "light") document.body.classList.add("light");
@@ -62,7 +62,10 @@ const CASES = {
     soc: "sensor.a_state_battery_percentage_user", power: "sensor.a_state_battery_inout" } }],
 };
 const EFFECTS = {
-  swell: ["Breathing orbit (default)", {}],
+  realistic: ["Realistic (default for new cards)", {}, { style: "realistic" }],
+  realisticCorona: ["Realistic, large corona", {}, { style: "realistic", corona: 150 }],
+  realisticDim: ["Realistic, no corona, low brightness", {}, { style: "realistic", corona: 0, brightness: 20 }],
+  swell: ["Classic, breathing orbit", {}],
   swellReverse: ["Breathing orbit, counterclockwise", {}, { reverse: true }],
   orbit: ["Orbit", {}, { pulse: "orbit" }],
   breathe: ["Breathing", {}, { pulse: "breathe" }],
@@ -76,6 +79,7 @@ const EFFECTS = {
   ringOnlyMissing: ["Ring only, sensor missing", { drop: ["state_battery_inout"] }, { show_soc: false, show_state: false }],
   invalid: ["Invalid values fall back", {}, { blue: "x", corona: 999, pulse: false }],
 };
+const style = params.get("style") || "realistic";
 const effects = params.get("set") === "effects";
 const cases = effects ? EFFECTS : CASES;
 const editor = params.get("set") === "editor";
@@ -91,7 +95,7 @@ for (const name of shown) {
     figure.append(label);
   }
   const card = document.createElement("sonnenbatterie-eclipse-card");
-  card.setConfig(config || {});
+  card.setConfig(effects ? config || {} : { style, ...config });
   card.hass = makeHass(state);
   // stand-in for Home Assistant's ha-card
   const frame = document.createElement("style");
@@ -102,8 +106,8 @@ for (const name of shown) {
   if (editor) addEditor(card);
   // screenshot: hold the pulse at its brightest moment
   if (params.get("set") === "readme")
-    for (const el of card.shadowRoot.querySelectorAll(".orbit, .halo"))
-      for (const animation of el.getAnimations()) { animation.pause(); animation.currentTime = 1600; }
+    for (const el of card.shadowRoot.querySelectorAll(".orbit, .halo, .bright, .peak"))
+      for (const animation of el.getAnimations()) { animation.pause(); animation.currentTime = style === "realistic" ? 3850 : 1600; }
 }
 
 // simple stand-in for Home Assistant's card editor, built from the card's own form definition
@@ -112,6 +116,7 @@ function addEditor(card) {
   const fields = schema.flatMap((s) => (s.flatten ? s.schema : s.name === "title" ? [s] : []));
   const config = { title: "Basement" };
   for (const f of fields) if (f.default !== undefined) config[f.name] = f.default;
+  config.style = style;
   const form = document.createElement("form");
   const rows = fields.map((f) => {
     const { boolean, number, select } = f.selector;
@@ -131,7 +136,7 @@ function addEditor(card) {
     return [f, row];
   });
   const update = () => {
-    for (const [f, row] of rows) row.hidden = !!f.visible && f.visible.value.includes(config[f.visible.field]);
+    for (const [f, row] of rows) row.hidden = [f.visible || []].flat().some((v) => v.value.includes(config[v.field]));
     card.setConfig({ ...config });
   };
   update();

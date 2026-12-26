@@ -3,7 +3,7 @@
  * Unofficial Home Assistant card that mimics the Eclipse LED ring of a sonnenBatterie.
  * MIT License
  */
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const TYPE = "sonnenbatterie-eclipse-card";
 const PLATFORM = "sonnenbatterie";
 
@@ -25,7 +25,18 @@ const RING = {
   off: { ring: "var(--disabled-color, #9e9e9e)", glow: "0,0,0", pulse: false },
 };
 
+// realistic style: [bright phase, dark phase] of the pulse; the blue was matched to a video of a real Eclipse
+const REAL = {
+  white: ["#5fa3f8", "#1c2f78"],
+  green: ["#4fce70", "#0f4a22"],
+  orange: ["#ffa03c", "#6b3500"],
+  red: ["#f04a4a", "#6e1212"],
+  purple: ["#a878f0", "#3a1f6e"],
+  off: ["#9e9e9e", "#6a6a6a"],
+};
+
 const DEFAULTS = {
+  style: "classic", // cards without the setting keep their look; new cards get "realistic", see getStubConfig
   show_title: true,
   show_soc: true,
   show_state: true,
@@ -38,6 +49,8 @@ const DEFAULTS = {
 const LIMITS = { blue: [0, 100], corona: [0, 150], brightness: [20, 100] };
 // "none" instead of "off", because YAML may read a bare off as false
 const PULSES = ["swell", "orbit", "breathe", "none"];
+const STYLES = ["realistic", "classic"];
+const CHOICES = { pulse: PULSES, style: STYLES };
 
 const settings = (config) => {
   const s = {};
@@ -47,7 +60,7 @@ const settings = (config) => {
       const [min, max] = LIMITS[key];
       const n = parseFloat(value);
       s[key] = isNaN(n) ? fallback : Math.min(max, Math.max(min, n));
-    } else if (key === "pulse") s[key] = PULSES.includes(value) ? value : fallback;
+    } else if (CHOICES[key]) s[key] = CHOICES[key].includes(value) ? value : fallback;
     else s[key] = typeof value === "boolean" ? value : fallback;
   }
   return s;
@@ -101,6 +114,9 @@ const I18N = {
     show_soc: "Ladezustand anzeigen",
     show_state: "Betriebszustand anzeigen",
     ring: "Ring",
+    style: "Ringstil",
+    style_realistic: "Realistisch",
+    style_classic: "Klassisch",
     blue: "Hellblau-Anteil im weißen Ring",
     corona: "Größe der Corona",
     brightness: "Helligkeit",
@@ -142,6 +158,9 @@ const I18N = {
     show_soc: "Show charge level",
     show_state: "Show operating state",
     ring: "Ring",
+    style: "Ring style",
+    style_realistic: "Realistic",
+    style_classic: "Classic",
     blue: "Light blue in the white ring",
     corona: "Corona size",
     brightness: "Brightness",
@@ -211,6 +230,15 @@ class SonnenbatterieEclipseCard extends HTMLElement {
   static getConfigForm() {
     const t = dict(lang(document.querySelector("home-assistant")?.hass));
     const toggle = (name) => ({ name, default: DEFAULTS[name], selector: { boolean: {} } });
+    const dropdown = (name) => ({
+      name,
+      default: DEFAULTS[name],
+      selector: {
+        select: { mode: "dropdown", options: CHOICES[name].map((value) => ({ value, label: t[name + "_" + value] })) },
+      },
+    });
+    // the realistic ring has its own colors and pulse
+    const classic = { field: "style", operator: "not_in", value: ["realistic"] };
     const slider = (name) => ({
       name,
       default: DEFAULTS[name],
@@ -235,15 +263,14 @@ class SonnenbatterieEclipseCard extends HTMLElement {
           title: t.ring,
           flatten: true,
           schema: [
-            ...["blue", "corona", "brightness"].map(slider),
+            dropdown("style"),
+            { ...slider("blue"), visible: classic },
+            ...["corona", "brightness"].map(slider),
+            { ...dropdown("pulse"), visible: classic },
             {
-              name: "pulse",
-              default: DEFAULTS.pulse,
-              selector: {
-                select: { mode: "dropdown", options: PULSES.map((value) => ({ value, label: t["pulse_" + value] })) },
-              },
+              ...toggle("reverse"),
+              visible: [classic, { field: "pulse", operator: "not_in", value: ["breathe", "none"] }],
             },
-            { ...toggle("reverse"), visible: { field: "pulse", operator: "not_in", value: ["breathe", "none"] } },
           ],
         },
         {
@@ -260,7 +287,7 @@ class SonnenbatterieEclipseCard extends HTMLElement {
 
   static getStubConfig(hass) {
     const batteries = findBatteries(hass?.entities);
-    return batteries.length === 1 ? { device_id: batteries[0] } : {};
+    return { ...(batteries.length === 1 && { device_id: batteries[0] }), style: "realistic" };
   }
 
   setConfig(config) {
@@ -301,7 +328,8 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     const card = this.shadowRoot.querySelector("ha-card");
     const light = isLight(card, hass);
     const color = r.key === "white" ? { ...RING.white, ...whiteRing(s.blue, light) } : RING[r.key];
-    const pulse = color.pulse ? s.pulse : "none";
+    const real = s.style === "realistic";
+    const pulse = color.pulse && !real ? s.pulse : "none";
     const off = r.key === "off";
     const soc = num(states[ids.soc]);
     const power = num(states[ids.power]);
@@ -328,13 +356,18 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     const ring = this.shadowRoot.querySelector(".ring");
     ring.style.setProperty("--k", color.ring);
     ring.style.setProperty("--g", color.glow);
+    ring.style.setProperty("--hi", REAL[r.key][0]);
+    ring.style.setProperty("--lo", REAL[r.key][1]);
     ring.style.setProperty("--b", off ? 1 : s.brightness / 100);
     card.style.setProperty("--c", s.corona / 100);
     ring.classList.toggle("swell", pulse === "swell");
     ring.classList.toggle("orbiting", pulse === "orbit");
     ring.classList.toggle("breathe", pulse === "breathe");
     ring.classList.toggle("reverse", s.reverse);
-    ring.classList.toggle("edge", light && r.key === "white");
+    ring.classList.toggle("edge", !real && light && r.key === "white");
+    ring.classList.toggle("real", real);
+    ring.classList.toggle("glide", real && color.pulse);
+    ring.classList.toggle("light", light);
     ring.classList.toggle("off", off);
 
     const socText = off || soc === null ? "–" : Math.round(soc) + " %";
@@ -367,6 +400,17 @@ class SonnenbatterieEclipseCard extends HTMLElement {
       .orbit { inset:-80px; opacity:var(--b); }
       .halo { inset:80px; border:10px solid var(--k); box-shadow:0 0 calc(34px * var(--c)) calc(8px * var(--c)) rgba(var(--g),.85), 0 0 calc(10px * var(--c)) calc(2px * var(--c)) rgba(var(--g),.7), inset 0 0 calc(20px * var(--c)) calc(2px * var(--c)) rgba(var(--g),.65); }
       .off .orbit { display:none; }
+      /* realistic: inner disc 90 % of the ring, shifted by 4.7 % of the radius, so the band forms a crescent */
+      .eclipse { display:none; position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+      .real .eclipse { display:block; opacity:calc(.3 + .7 * var(--b)); }
+      .real .band, .real .orbit { display:none; }
+      .real .soc, .real .sub { left:1.1%; top:2.1%; }
+      .aura { stroke-width:calc(5px * var(--c)); opacity:calc(var(--b) * min(1, .6 + .1 * var(--c))); filter:blur(calc(5px * var(--c))); }
+      .off .aura { display:none; }
+      .shade { filter:blur(1.5px); }
+      .peak { opacity:0; }
+      .contour { display:none; }
+      .light .contour { display:inline; }
       @media (prefers-reduced-motion: no-preference) {
         .breathe .halo { animation:breathe 3.2s ease-in-out infinite; }
         .orbiting .orbit { animation:turn 4s linear infinite; }
@@ -380,10 +424,15 @@ class SonnenbatterieEclipseCard extends HTMLElement {
           --mask:conic-gradient(rgba(0,0,0,var(--m0)), rgba(0,0,0,var(--m1)) 25%, #000 50%, rgba(0,0,0,var(--m1)) 75%, rgba(0,0,0,var(--m0)));
           -webkit-mask:var(--mask); mask:var(--mask);
         }
+        .glide .bright { animation:glide 7.7s linear infinite; }
+        .glide .peak { animation:peak 7.7s linear infinite; }
         .reverse .orbit { animation-direction:reverse !important; }
       }
       @keyframes breathe { 0%,100% { opacity:.25; } 50% { opacity:1; } }
       @keyframes swell { 0%,100% { opacity:.6; } 50% { opacity:1; } }
+      /* measured from a video: the whole ring at once, long bright phase, short dark one */
+      @keyframes glide { 0%,100% { opacity:0; } 7%,93% { opacity:.1; } 12%,88% { opacity:.33; } 18%,82% { opacity:.55; } 25%,75% { opacity:.73; } 38%,62% { opacity:.89; } 50% { opacity:1; } }
+      @keyframes peak { 0%,18%,82%,100% { opacity:0; } 25%,75% { opacity:.25; } 38%,62% { opacity:.7; } 50% { opacity:1; } }
       @keyframes turn { to { transform:rotate(360deg); } }
       .soc { position:relative; font-size:28px; font-weight:500; line-height:1.2; }
       .sub { position:relative; font-size:13px; color:var(--secondary-text-color); }
@@ -393,7 +442,21 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     </style>
     <ha-card tabindex="0" role="button">
       <div class="title"></div>
-      <div class="ring" role="img"><div class="band"></div><div class="orbit"><div class="halo"></div></div><div class="soc"></div><div class="sub"></div></div>
+      <div class="ring" role="img"><div class="band"></div><div class="orbit"><div class="halo"></div></div><svg class="eclipse" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+        <clipPath id="crescent"><path clip-rule="evenodd" d="M0 100a100 100 0 1 0 200 0a100 100 0 1 0-200 0zM12.2 104.15a90 90 0 1 0 180 0a90 90 0 1 0-180 0z"/></clipPath>
+        <g class="bright"><circle class="aura" cx="100" cy="100" r="99" stroke="var(--hi)"/></g>
+        <g clip-path="url(#crescent)">
+          <rect width="200" height="200" fill="var(--lo)"/>
+          <rect class="bright" width="200" height="200" fill="var(--hi)"/>
+          <circle class="shade" cx="102.2" cy="104.15" r="93" stroke="var(--lo)" stroke-width="8" opacity=".38"/>
+          <g opacity=".45"><rect class="peak" width="200" height="200" fill="#fff"/></g>
+          <circle cx="100" cy="100" r="96.2" stroke="#fff" stroke-width=".8" opacity=".6"/>
+        </g>
+        <circle cx="100" cy="100" r="100.4" stroke="var(--hi)" opacity=".7"/>
+        <circle cx="100" cy="100" r="99" stroke="#fff" stroke-width="1.7"/>
+        <circle cx="102.2" cy="104.15" r="90.4" stroke="#fff" stroke-width="1.7"/>
+        <circle class="contour" cx="102.2" cy="104.15" r="89.3" stroke="var(--hi)" stroke-width=".9"/>
+      </svg><div class="soc"></div><div class="sub"></div></div>
       <div class="state"></div>
       <div class="hint"></div>
     </ha-card>`;
