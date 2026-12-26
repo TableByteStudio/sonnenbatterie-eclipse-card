@@ -12,7 +12,7 @@ Eine Dashboard-Karte für Home Assistant, die den Eclipse-LED-Ring einer sonnenB
 
 ## Voraussetzungen
 
-Die [Integration `sonnenbatterie`](https://github.com/weltmeyer/ha_sonnenbatterie).
+Die [Integration `sonnenbatterie`](https://github.com/weltmeyer/ha_sonnenbatterie). Ab Version 2026.12.4 meldet sie, was der echte LED-Ring anzeigt; bei älteren Versionen leitet die Karte den Ring aus anderen Sensoren ab.
 
 ## Installation
 
@@ -46,7 +46,7 @@ style: classic                # realistic (realistisch) oder classic (klassisch)
 blue: 35                      # nur classic: Hellblau-Anteil im weißen Ring, 0-100 %
 corona: 100                   # Größe des Leuchtens, 0-150 %
 brightness: 100               # 20-100 %
-pulse: swell                  # nur classic: swell (atmender Umlauf), orbit (Umlauf), breathe (Atmen) oder none (aus)
+pulse: swell                  # nur classic: swell (atmender Umlauf), orbit (Umlauf), breathe (Atmen) oder none (aus, auch kein Blinken)
 reverse: false                # nur classic, true: Umlauf gegen den Uhrzeigersinn
 entities:                     # nur, um die automatische Zuordnung zu überschreiben
   status: sensor.my_system_status
@@ -54,6 +54,7 @@ entities:                     # nur, um die automatische Zuordnung zu überschre
   flow: sensor.my_operating_state
   soc: sensor.my_charge_level
   power: sensor.my_charge_power
+  led: sensor.my_status_led
 ```
 
 Die Sensoren werden über das ausgewählte Gerät und die internen Schlüssel der Integration gefunden, umbenannte Entitäten funktionieren also weiterhin. Die Karte spricht Deutsch und Englisch und richtet sich nach der Sprache deines Home Assistant.
@@ -62,19 +63,27 @@ Die gezeigten Werte sind die Voreinstellungen (außer `device_id`, `title` und `
 
 ## Ringfarben
 
-| Ring | Bedeutung | Abgeleitet aus |
+Hat die Integration den Sensor „Status-LED“, übernimmt der Ring Farbe und Animation der echten LED: pulsierend, blinkend, rotierend oder dauerhaft. Ohne den Sensor wird beides abgeleitet.
+
+| Ring | Bedeutung | Ohne LED-Sensor abgeleitet aus |
 | --- | --- | --- |
 | weiß (realistisch: blau), pulsierend | Normalbetrieb | Systemstatus „on grid“ |
-| lila, pulsierend | Batteriepflege | Sensor für die Batteriepflege |
 | grün, pulsierend | Netzausfall, Notstrom | Systemstatus / LED-Statuscode |
 | orange, pulsierend | keine Internetverbindung | LED-Statuscode |
-| rot, dauerhaft | Fehler | LED-Statuscode |
-| grau | keine Daten | Statussensor nicht verfügbar |
+| rot | Fehler | LED-Statuscode |
+| lila, pulsierend | Batteriepflege | Sensor für die Batteriepflege |
+| lila, blinkend | Softwareupdate | nicht verfügbar |
+| andere Farben und Animationen | werden unter dem Ring beschrieben, z. B. „LED leuchtet blau“ | nicht verfügbar |
+| grau, pulsierend oder blinkend | eine Farbe, die die Karte nicht kennt; sie steht unter dem Ring | nicht verfügbar |
+| grau, dauerhaft | LED aus oder keine Daten | Statussensor nicht verfügbar |
+
+Weiß, Grün, Orange und dauerhaftes Rot entsprechen der Betriebsanleitung von sonnen für die sonnenBatterie 10. Laut ihr kann die LED bei einem Netzausfall auch ganz ausgehen.
 
 ## Einschränkungen
 
-- **Der Ring ist abgeleitet, nicht ausgelesen.** Die Integration meldet weder Farbe noch Animation der echten LED, die Karte kann also von der Batterie abweichen. Das Blinken bei Softwareupdates wird nicht angezeigt. Siehe [Funktionswunsch bei der Integration](https://github.com/weltmeyer/ha_sonnenbatterie/issues/188).
-- **Die Fehlerfarben sind ungetestet.** Die Statuscodes für „Fehler“ und „kein Internet“ sind Annahmen und wurden an keiner echten Anlage beobachtet.
+- **Die LED wird nur alle paar Minuten gelesen** (mit dem voreingestellten Intervall der Integration alle 3), kurze Zustände erscheinen also spät oder gar nicht. Meldet der Systemstatus schon einen Netzausfall, während der LED-Wert noch weiß ist, zeigt die Karte Grün.
+- **Tempo und Farbverlauf sind angenähert.** Die Batterie meldet weder, wie schnell der Ring blinkt oder rotiert, noch die Farben des „sonnenGradient“.
+- **Mit dem LED-Sensor wurde an einer echten Anlage nur der Normalbetrieb beobachtet.** Die anderen Zustände wurden in der Demo simuliert. Ohne LED-Sensor sind die Statuscodes für „Fehler“ und „kein Internet“ Annahmen.
 - **Nur mit einer Batterie getestet** (eco 8.0). Andere Modelle und Anlagen mit mehreren Batterien wurden nur in der Demo simuliert.
 
 ## Demo
@@ -85,7 +94,7 @@ Die gezeigten Werte sind die Voreinstellungen (außer `device_id`, `title` und `
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Öffne dann `http://127.0.0.1:8765/demo/index.html?lang=de` (auch `?theme=light`, `?style=classic`). `?set=effects` zeigt die Ringeinstellungen, mit `?set=editor` kannst du sie ausprobieren.
+Öffne dann `http://127.0.0.1:8765/demo/index.html?lang=de` (auch `?theme=light`, `?style=classic`). `?set=led` zeigt die Zustände des LED-Sensors, `?set=effects` die Ringeinstellungen, mit `?set=editor` kannst du sie ausprobieren.
 
 ## Lizenz
 

@@ -12,7 +12,7 @@ A Home Assistant dashboard card that mimics the Eclipse LED ring of a sonnenBatt
 
 ## Requirements
 
-The [`sonnenbatterie` integration](https://github.com/weltmeyer/ha_sonnenbatterie).
+The [`sonnenbatterie` integration](https://github.com/weltmeyer/ha_sonnenbatterie). From version 2026.12.4 it reports what the real LED ring shows; with older versions the card derives the ring from other sensors.
 
 ## Installation
 
@@ -46,7 +46,7 @@ style: classic                # realistic or classic; new cards from the editor 
 blue: 35                      # classic only: light blue in the white ring, 0-100 %
 corona: 100                   # size of the glow, 0-150 %
 brightness: 100               # 20-100 %
-pulse: swell                  # classic only: swell (breathing orbit), orbit, breathe or none
+pulse: swell                  # classic only: swell (breathing orbit), orbit, breathe or none (also stops blinking)
 reverse: false                # classic only, true: orbit runs counterclockwise
 entities:                     # only to override the automatic mapping
   status: sensor.my_system_status
@@ -54,6 +54,7 @@ entities:                     # only to override the automatic mapping
   flow: sensor.my_operating_state
   soc: sensor.my_charge_level
   power: sensor.my_charge_power
+  led: sensor.my_status_led
 ```
 
 The sensors are found through the selected device and the integration's internal keys, so renamed entities keep working. The card speaks German and English, following your Home Assistant language.
@@ -62,19 +63,27 @@ The values shown above are the defaults (except `device_id`, `title` and `entiti
 
 ## Ring colors
 
-| Ring | Meaning | Derived from |
+If the integration has the "Status LED" sensor, the ring takes its color and animation from the real LED: pulsing, blinking, rotating or steady. Without the sensor both are derived.
+
+| Ring | Meaning | Without the LED sensor derived from |
 | --- | --- | --- |
 | white (realistic: blue), pulsing | normal operation | system status "on grid" |
-| purple, pulsing | battery care | battery care sensor |
 | green, pulsing | grid outage, backup power | system status / LED status code |
 | orange, pulsing | no internet connection | LED status code |
-| red, steady | error | LED status code |
-| grey | no data | status sensor unavailable |
+| red | error | LED status code |
+| purple, pulsing | battery care | battery care sensor |
+| purple, blinking | software update | not available |
+| other colors and animations | described below the ring, e.g. "LED solid blue" | not available |
+| grey, pulsing or blinking | a color the card does not know, named below the ring | not available |
+| grey, steady | LED off, or no data | status sensor unavailable |
+
+White, green, orange and steady red follow sonnen's operating instructions for the sonnenBatterie 10. According to them the LED can also switch off during a grid outage.
 
 ## Limitations
 
-- **The ring is derived, not read.** The integration does not report the color or animation of the real LED, so the card can differ from the battery. Blinking during software updates is not shown. See [the feature request](https://github.com/weltmeyer/ha_sonnenbatterie/issues/188).
-- **The fault colors are untested.** The status codes for "error" and "no internet" are assumptions and have not been observed on a real system.
+- **The LED is read every few minutes** (every 3 with the integration's default interval), so short states can show up late or not at all. If the system status already reports a grid outage while the LED value is still white, the card shows green.
+- **Speeds and the color gradient are approximations.** The battery does not report how fast the ring blinks or rotates, nor the colors of the "sonnenGradient".
+- **Only normal operation has been observed with the LED sensor on a real system.** The other states have been simulated in the demo. Without the LED sensor, the status codes for "error" and "no internet" are assumptions.
 - **Tested with one battery only** (eco 8.0). Other models and setups with several batteries have only been simulated in the demo.
 
 ## Demo
@@ -85,7 +94,7 @@ The values shown above are the defaults (except `device_id`, `title` and `entiti
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`, `?style=classic`). `?set=effects` shows the ring settings, `?set=editor` lets you try them out.
+Then visit `http://127.0.0.1:8765/demo/index.html` (`?lang=de`, `?theme=light`, `?style=classic`). `?set=led` shows the states of the LED sensor, `?set=effects` the ring settings, `?set=editor` lets you try them out.
 
 ## License
 

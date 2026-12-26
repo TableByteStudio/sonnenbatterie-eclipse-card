@@ -3,7 +3,7 @@
  * Unofficial Home Assistant card that mimics the Eclipse LED ring of a sonnenBatterie.
  * MIT License
  */
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const TYPE = "sonnenbatterie-eclipse-card";
 const PLATFORM = "sonnenbatterie";
 
@@ -14,16 +14,35 @@ const KEYS = {
   flow: "state_sonnenbatterie",
   soc: "state_battery_percentage_user",
   power: "state_battery_inout",
+  led: "led_animation", // since integration 2026.12.4 and only if the battery reports it
 };
+const OPTIONAL = ["led"];
 
 const RING = {
-  white: { pulse: true }, // colors depend on the "blue" setting, see whiteRing
-  green: { ring: "#3fae55", glow: "63,174,85", pulse: true },
-  orange: { ring: "#ef8a1d", glow: "239,138,29", pulse: true },
-  red: { ring: "#d93a3a", glow: "217,58,58", pulse: false },
-  purple: { ring: "#8e5bd0", glow: "150,90,230", pulse: true },
-  off: { ring: "var(--disabled-color, #9e9e9e)", glow: "0,0,0", pulse: false },
+  white: {}, // depends on the "blue" setting, see whiteRing
+  green: { ring: "#3fae55", glow: "63,174,85" },
+  orange: { ring: "#ef8a1d", glow: "239,138,29" },
+  red: { ring: "#d93a3a", glow: "217,58,58" },
+  purple: { ring: "#8e5bd0", glow: "150,90,230" },
+  blue: { ring: "#2f62e8", glow: "47,98,232" },
+  sonnengradient: { ring: "#f4a100", glow: "244,161,0" }, // the gradient itself is drawn by .sun
+  yellow: { ring: "#f2c91d", glow: "242,201,29" }, // not reported so far
+  unknown: { ring: "#a3a8ad", glow: "163,168,173" }, // any other color: neutral instead of a wrong one
+  off: { ring: "var(--disabled-color, #9e9e9e)", glow: "0,0,0" },
 };
+
+// what the LED shows -> meaning; white, green, orange and solid red are documented in sonnen's manual
+const MEANING = {
+  pulsing_white: "white",
+  pulsing_green: "green",
+  pulsing_orange: "orange",
+  pulsing_red: "red",
+  blinking_red: "red",
+  solid_red: "red",
+  pulsing_purple: "purple",
+  blinking_purple: "update",
+};
+const ANIMATIONS = ["pulsing", "blinking", "rotating", "solid"];
 
 // realistic style: [bright phase, dark phase] of the pulse; the blue was matched to a video of a real Eclipse
 const REAL = {
@@ -32,6 +51,10 @@ const REAL = {
   orange: ["#ffa03c", "#6b3500"],
   red: ["#f04a4a", "#6e1212"],
   purple: ["#a878f0", "#3a1f6e"],
+  blue: ["#3f6cf5", "#101f6b"],
+  sonnengradient: ["#ffb52e", "#7a4300"],
+  yellow: ["#ffdc3d", "#665200"],
+  unknown: ["#b4b9be", "#43474b"],
   off: ["#9e9e9e", "#6a6a6a"],
 };
 
@@ -90,6 +113,7 @@ const I18N = {
     orange: "Keine Internetverbindung",
     red: "Fehler",
     purple: "Batteriepflege",
+    update: "Softwareupdate",
     off: "Keine Daten",
     charging: "lädt {w}",
     discharging: "gibt {w} ab",
@@ -105,6 +129,20 @@ const I18N = {
     name_flow: "Betriebsart",
     name_soc: "Ladestand",
     name_power: "Lade-/Entladeleistung",
+    name_led: "Status-LED",
+    led_off: "LED aus",
+    led_pulsing: "LED pulsiert {c}",
+    led_blinking: "LED blinkt {c}",
+    led_rotating: "LED rotiert {c}",
+    led_solid: "LED leuchtet {c}",
+    color_white: "weiß",
+    color_green: "grün",
+    color_orange: "orange",
+    color_red: "rot",
+    color_blue: "blau",
+    color_purple: "lila",
+    color_yellow: "gelb",
+    color_sonnengradient: "im Farbverlauf",
     device_id: "Batterie",
     title: "Titel (optional)",
     entities: "Sensoren überschreiben (optional)",
@@ -134,6 +172,7 @@ const I18N = {
     orange: "No internet connection",
     red: "Error",
     purple: "Battery care",
+    update: "Software update",
     off: "No data",
     charging: "charging {w}",
     discharging: "discharging {w}",
@@ -149,6 +188,20 @@ const I18N = {
     name_flow: "operating state",
     name_soc: "charge level",
     name_power: "charge/discharge power",
+    name_led: "status LED",
+    led_off: "LED off",
+    led_pulsing: "LED pulsing {c}",
+    led_blinking: "LED blinking {c}",
+    led_rotating: "LED rotating {c}",
+    led_solid: "LED solid {c}",
+    color_white: "white",
+    color_green: "green",
+    color_orange: "orange",
+    color_red: "red",
+    color_blue: "blue",
+    color_purple: "purple",
+    color_yellow: "yellow",
+    color_sonnengradient: "gradient",
     device_id: "Battery",
     title: "Title (optional)",
     entities: "Override sensors (optional)",
@@ -209,7 +262,18 @@ const resolve = (registry, config) => {
   return { ids, problem };
 };
 
-const ringState = (states, ids) => {
+// what the real LED shows, or null if the integration or the battery does not report it
+const readLed = (state) => {
+  if (!valid(state)) return null;
+  if (state.state === "off") return { animation: "off", color: "off" };
+  // "other" is a combination the integration does not know yet; its parts are in the attributes
+  const [animation, color] =
+    state.state === "other" ? [state.attributes.animation, state.attributes.color] : state.state.split("_");
+  return ANIMATIONS.includes(animation) && color ? { animation, color } : null;
+};
+
+// without the LED sensor: color and meaning guessed from status and LED code
+const deriveState = (states, ids) => {
   const status = states[ids.status];
   const care = states[ids.care];
   if (!valid(status)) return { key: "off", led: "" };
@@ -224,6 +288,27 @@ const ringState = (states, ids) => {
   if (key === "white" && inCare) key = "purple";
   const known = key !== "white" || code === "" || /ONGRID_READY|BATTERY_CARE/.test(code);
   return { key, led, known, care: inCare };
+};
+
+// key: meaning (text), color and animation: the ring, label: LED state without a known meaning
+const ringState = (states, ids) => {
+  const derived = deriveState(states, ids);
+  const guess = { ...derived, color: derived.key, animation: /^(red|off)$/.test(derived.key) ? "solid" : "pulsing" };
+  const led = readLed(states[ids.led]);
+  if (derived.key === "off" || !led) return guess;
+  const outage = String(states[ids.status].state).toLowerCase() !== "ongrid";
+  const meaning = MEANING[led.animation + "_" + led.color];
+  // the LED is only read every few minutes, the system status is faster
+  if (outage && meaning === "white") return { ...guess, key: "green", color: "green", animation: "pulsing", known: true };
+  const key = outage && meaning !== "red" ? "green" : meaning || derived.key;
+  return {
+    ...derived,
+    key,
+    color: RING[led.color] ? led.color : "unknown",
+    animation: led.animation,
+    known: true,
+    label: meaning === key ? null : led,
+  };
 };
 
 class SonnenbatterieEclipseCard extends HTMLElement {
@@ -327,50 +412,62 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     const s = this._settings;
     const card = this.shadowRoot.querySelector("ha-card");
     const light = isLight(card, hass);
-    const color = r.key === "white" ? { ...RING.white, ...whiteRing(s.blue, light) } : RING[r.key];
+    const color = r.color === "white" ? whiteRing(s.blue, light) : RING[r.color];
     const real = s.style === "realistic";
-    const pulse = color.pulse && !real ? s.pulse : "none";
-    const off = r.key === "off";
+    const pulsing = r.animation === "pulsing";
+    const pulse = pulsing && !real ? s.pulse : "none";
+    const moving = real || s.pulse !== "none";
+    const noData = r.key === "off";
+    const off = r.color === "off"; // no data or the LED is off
     const soc = num(states[ids.soc]);
     const power = num(states[ids.power]);
     const flow = valid(states[ids.flow]) ? states[ids.flow].state : "";
 
     let sub = "";
-    if (r.key !== "off") {
+    if (!noData) {
       if ((flow === "charging" || flow === "discharging") && power !== null)
         sub = t[flow].replace("{w}", watt(Math.abs(power), l));
       else if (flow === "standby") sub = t.standby;
     }
+    const label =
+      r.label && t["led_" + r.label.animation].replace("{c}", t["color_" + r.label.color] || r.label.color);
+    // an LED state without a known meaning is only described, not called normal operation
     const text =
-      t[r.key] +
+      (label && r.key === "white" ? label : t[r.key]) +
       (r.care && r.key !== "purple" ? " · " + t.purple : "") +
-      (r.known === false ? " · " + r.led : "");
+      (r.known === false ? " · " + r.led : "") +
+      (label && r.key !== "white" ? " · " + label : "");
 
     let hint = "";
     if (problem) hint = t[problem];
     else {
-      const missing = Object.keys(KEYS).filter((k) => !ids[k] || !states[ids[k]]);
+      const missing = Object.keys(KEYS).filter(
+        (k) => !states[ids[k]] && (!OPTIONAL.includes(k) || this._config.entities?.[k])
+      );
       if (missing.length) hint = t.missing.replace("{list}", missing.map((k) => t["name_" + k]).join(", "));
     }
 
     const ring = this.shadowRoot.querySelector(".ring");
     ring.style.setProperty("--k", color.ring);
     ring.style.setProperty("--g", color.glow);
-    ring.style.setProperty("--hi", REAL[r.key][0]);
-    ring.style.setProperty("--lo", REAL[r.key][1]);
+    ring.style.setProperty("--hi", REAL[r.color][0]);
+    ring.style.setProperty("--lo", REAL[r.color][1]);
     ring.style.setProperty("--b", off ? 1 : s.brightness / 100);
     card.style.setProperty("--c", s.corona / 100);
     ring.classList.toggle("swell", pulse === "swell");
     ring.classList.toggle("orbiting", pulse === "orbit");
     ring.classList.toggle("breathe", pulse === "breathe");
     ring.classList.toggle("reverse", s.reverse);
-    ring.classList.toggle("edge", !real && light && r.key === "white");
+    ring.classList.toggle("edge", !real && light && r.color === "white");
     ring.classList.toggle("real", real);
-    ring.classList.toggle("glide", real && color.pulse);
+    ring.classList.toggle("glide", real && pulsing);
+    ring.classList.toggle("blink", moving && r.animation === "blinking");
+    ring.classList.toggle("spin", moving && r.animation === "rotating");
+    ring.classList.toggle("gradient", r.color === "sonnengradient");
     ring.classList.toggle("light", light);
     ring.classList.toggle("off", off);
 
-    const socText = off || soc === null ? "–" : Math.round(soc) + " %";
+    const socText = noData || soc === null ? "–" : Math.round(soc) + " %";
     this._set(".title", (s.show_title && this._config.title) || "");
     this._set(".soc", s.show_soc ? socText : "");
     this._set(".sub", s.show_soc ? sub : "");
@@ -405,6 +502,12 @@ class SonnenbatterieEclipseCard extends HTMLElement {
       .real .eclipse { display:block; opacity:calc(.3 + .7 * var(--b)); }
       .real .band, .real .orbit { display:none; }
       .real .soc, .real .sub { left:1.1%; top:2.1%; }
+      /* sonnen gradient: a masked ring, so the colors can turn while its shape stays */
+      .sun { display:none; position:absolute; inset:0; border-radius:50%; overflow:hidden; pointer-events:none; opacity:calc(.3 + .7 * var(--b)); --hole:radial-gradient(circle at 50% 50%, transparent 65px, #000 65.5px); -webkit-mask:var(--hole); mask:var(--hole); }
+      .sun::before { content:""; position:absolute; inset:0; border-radius:50%; background:conic-gradient(#ffd83d, #ff9a1f, #f0573c, #d63a78, #f0573c, #ff9a1f, #ffd83d); }
+      .real .sun { --hole:radial-gradient(circle at 51.1% 52.08%, transparent 67.3px, #000 67.8px); }
+      .gradient .sun { display:block; }
+      .gradient .fill { display:none; }
       .aura { stroke-width:calc(5px * var(--c)); opacity:calc(var(--b) * min(1, .6 + .1 * var(--c))); filter:blur(calc(5px * var(--c))); }
       .off .aura { display:none; }
       .shade { filter:blur(1.5px); }
@@ -426,6 +529,9 @@ class SonnenbatterieEclipseCard extends HTMLElement {
         }
         .glide .bright { animation:glide 7.7s linear infinite; }
         .glide .peak { animation:peak 7.7s linear infinite; }
+        /* step-end: half a second at the normal opacity, half a second dimmed */
+        .blink .band, .blink .orbit, .blink .sun, .blink .eclipse { animation:blink 1s step-end infinite; }
+        .spin .sun::before { animation:turn 3s linear infinite; }
         .reverse .orbit { animation-direction:reverse !important; }
       }
       @keyframes breathe { 0%,100% { opacity:.25; } 50% { opacity:1; } }
@@ -433,6 +539,7 @@ class SonnenbatterieEclipseCard extends HTMLElement {
       /* measured from a video: the whole ring at once, long bright phase, short dark one */
       @keyframes glide { 0%,100% { opacity:0; } 7%,93% { opacity:.1; } 12%,88% { opacity:.33; } 18%,82% { opacity:.55; } 25%,75% { opacity:.73; } 38%,62% { opacity:.89; } 50% { opacity:1; } }
       @keyframes peak { 0%,18%,82%,100% { opacity:0; } 25%,75% { opacity:.25; } 38%,62% { opacity:.7; } 50% { opacity:1; } }
+      @keyframes blink { 50% { opacity:.12; } }
       @keyframes turn { to { transform:rotate(360deg); } }
       .soc { position:relative; font-size:28px; font-weight:500; line-height:1.2; }
       .sub { position:relative; font-size:13px; color:var(--secondary-text-color); }
@@ -442,10 +549,10 @@ class SonnenbatterieEclipseCard extends HTMLElement {
     </style>
     <ha-card tabindex="0" role="button">
       <div class="title"></div>
-      <div class="ring" role="img"><div class="band"></div><div class="orbit"><div class="halo"></div></div><svg class="eclipse" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+      <div class="ring" role="img"><div class="band"></div><div class="orbit"><div class="halo"></div></div><div class="sun"></div><svg class="eclipse" viewBox="0 0 200 200" fill="none" aria-hidden="true">
         <clipPath id="crescent"><path clip-rule="evenodd" d="M0 100a100 100 0 1 0 200 0a100 100 0 1 0-200 0zM12.2 104.15a90 90 0 1 0 180 0a90 90 0 1 0-180 0z"/></clipPath>
         <g class="bright"><circle class="aura" cx="100" cy="100" r="99" stroke="var(--hi)"/></g>
-        <g clip-path="url(#crescent)">
+        <g class="fill" clip-path="url(#crescent)">
           <rect width="200" height="200" fill="var(--lo)"/>
           <rect class="bright" width="200" height="200" fill="var(--hi)"/>
           <circle class="shade" cx="102.2" cy="104.15" r="93" stroke="var(--lo)" stroke-width="8" opacity=".38"/>

@@ -21,24 +21,24 @@
 <script type="module">
 // loaded as a module, the same way Home Assistant loads dashboard resources
 import "../sonnenbatterie-eclipse-card.js";
-// ?lang=de|en  &theme=light  &style=classic  &set=readme|all|effects|editor
+// ?lang=de|en  &theme=light  &style=classic  &set=readme|all|led|effects|editor
 const params = new URLSearchParams(location.search);
 const language = params.get("lang") || "en";
 if (params.get("theme") === "light") document.body.classList.add("light");
 
 const KEYS = ["state_system_status", "battery_care", "state_sonnenbatterie",
-              "state_battery_percentage_user", "state_battery_inout"];
+              "state_battery_percentage_user", "state_battery_inout", "led_animation"];
 
 function makeHass({ status = "OnGrid", care = "False", led = "0x01 - ONGRID_READY", flow = "charging",
-                    soc = "64", power = "-1850", devices = ["demo"], drop = [], platform = "sonnenbatterie" } = {}) {
+                    soc = "64", power = "-1850", anim, ledAttributes = {}, devices = ["demo"], drop = [], platform = "sonnenbatterie" } = {}) {
   const values = { state_system_status: status, battery_care: care, state_sonnenbatterie: flow,
-                   state_battery_percentage_user: soc, state_battery_inout: power };
+                   state_battery_percentage_user: soc, state_battery_inout: power, led_animation: anim };
   const entities = {}, states = {};
   for (const device of devices) for (const key of KEYS) {
-    if (drop.includes(key)) continue;
+    if (drop.includes(key) || values[key] === undefined) continue; // no LED sensor before integration 2026.12.4
     const id = `sensor.${device}_${key}`;
     entities[id] = { entity_id: id, device_id: device, platform, translation_key: key };
-    states[id] = { state: values[key], attributes: key === "battery_care" ? { led_status: led } : {} };
+    states[id] = { state: values[key], attributes: key === "battery_care" ? { led_status: led } : key === "led_animation" ? ledAttributes : {} };
   }
   return { language, locale: { language }, entities, states };
 }
@@ -79,9 +79,30 @@ const EFFECTS = {
   ringOnlyMissing: ["Ring only, sensor missing", { drop: ["state_battery_inout"] }, { show_soc: false, show_state: false }],
   invalid: ["Invalid values fall back", {}, { blue: "x", corona: 999, pulse: false }],
 };
+// with the "Status LED" sensor (integration 2026.12.4 or newer)
+const LED = {
+  ledWhite: ["pulsing_white", { anim: "pulsing_white" }],
+  ledGreen: ["pulsing_green", { anim: "pulsing_green", status: "OffGrid", flow: "discharging", power: "900" }],
+  ledOrange: ["pulsing_orange", { anim: "pulsing_orange" }],
+  ledSolidRed: ["solid_red", { anim: "solid_red" }],
+  ledBlinkRed: ["blinking_red", { anim: "blinking_red" }],
+  ledPurple: ["pulsing_purple", { anim: "pulsing_purple", care: "True" }],
+  ledUpdate: ["blinking_purple", { anim: "blinking_purple" }],
+  ledBlue: ["solid_blue", { anim: "solid_blue" }],
+  ledSolidGradient: ["solid_sonnengradient", { anim: "solid_sonnengradient" }],
+  ledSpin: ["rotating_sonnengradient", { anim: "rotating_sonnengradient" }],
+  ledOff: ["off", { anim: "off" }],
+  ledOther: ["other (pulsing yellow)", { anim: "other", ledAttributes: { animation: "pulsing", color: "yellow" } }],
+  ledUnknownColor: ["other (pulsing turquoise): neutral grey", { anim: "other", ledAttributes: { animation: "pulsing", color: "turquoise" } }],
+  ledLate: ["Grid outage, LED still white", { anim: "pulsing_white", status: "OffGrid" }],
+  ledOffOutage: ["Grid outage, LED off", { anim: "off", status: "OffGrid" }],
+  ledCareWhite: ["Battery care, LED white", { anim: "pulsing_white", care: "True" }],
+  ledUnavailable: ["LED unavailable: derived", { anim: "unavailable", led: "NO_INTERNET" }],
+  ledNoData: ["Status unavailable", { anim: "pulsing_white", status: "unavailable" }],
+};
 const style = params.get("style") || "realistic";
 const effects = params.get("set") === "effects";
-const cases = effects ? EFFECTS : CASES;
+const cases = effects ? EFFECTS : params.get("set") === "led" ? LED : CASES;
 const editor = params.get("set") === "editor";
 const shown = editor ? ["normal"] : params.get("set") === "readme" ? ["normal", "care", "outage"] : Object.keys(cases);
 
